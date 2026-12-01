@@ -2,7 +2,11 @@
 
 An iOS-style home screen for React Native, built as a showcase. Pages of app icons, a dock and page dots. Long-press any icon to enter edit mode: every icon wiggles, remove badges appear, and the icon lifts under your finger. Drag to reorder, drop into the dock, hold at the screen edge to flip pages, or hold over another icon to fold both into a folder that opens over a blur. The layout persists between launches.
 
-https://github.com/user-attachments/assets/REPLACE-WITH-UPLOADED-DEMO
+
+
+https://github.com/user-attachments/assets/17ff6163-8e07-470d-86e3-23d4b7b64d79
+
+
 
 _Demo recorded on the iOS Simulator: [docs/demo.mp4](docs/demo.mp4)._
 

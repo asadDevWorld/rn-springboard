@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
@@ -28,6 +28,8 @@ const EDGE = 28;
 const EDGE_HOLD = 500;
 const FOLD_HOLD = 320;
 const SPRING = { damping: 26, stiffness: 300, mass: 1 };
+const DOCK_INSET = 16;
+const DOCK_H = 86;
 
 interface Props extends LayoutApi {
   topInset: number;
@@ -98,6 +100,11 @@ export function Home({ layout, move, fold, remove, reset, topInset, bottomInset 
     [drag, slotAt, page, layout, fold, move, haptic]
   );
 
+  // Gesture worklets keep the callback they were built with; read the latest one through a ref.
+  const endDragRef = useRef(endDrag);
+  endDragRef.current = endDrag;
+  const onDrop = useCallback((x: number, y: number, held: boolean) => endDragRef.current(x, y, held), []);
+
   const flipPage = useCallback(
     (dir: 1 | -1) => {
       setPage((p) => {
@@ -120,19 +127,49 @@ export function Home({ layout, move, fold, remove, reset, topInset, bottomInset 
     },
   });
 
+  const pageCount = layout.pages.length;
+  const pageStart = useSharedValue(0);
+  const settlePage = useCallback(
+    (target: number) => {
+      if (target !== page) {
+        haptic();
+      }
+      setPage(target);
+    },
+    [page, haptic]
+  );
   const pagePan = usePanGesture({
     activeOffsetX: [-14, 14],
     failOffsetY: [-20, 20],
+    onActivate: () => {
+      'worklet';
+      pageStart.value = Math.round(pageSv.value);
+    },
+    onUpdate: (e) => {
+      'worklet';
+      if (dragging.value) {
+        return;
+      }
+      const raw = pageStart.value - e.translationX / W;
+      // Rubber-band past the first and last page.
+      const min = 0;
+      const max = pageCount - 1;
+      pageSv.value = raw < min ? min - (min - raw) * 0.3 : raw > max ? max + (raw - max) * 0.3 : raw;
+    },
     onDeactivate: (e) => {
       'worklet';
       if (dragging.value) {
         return;
       }
+      let target = pageStart.value;
       if (e.translationX < -60 || e.velocityX < -500) {
-        runOnJS(flipPage)(1);
+        target += 1;
       } else if (e.translationX > 60 || e.velocityX > 500) {
-        runOnJS(flipPage)(-1);
+        target -= 1;
       }
+      target = Math.max(0, Math.min(pageCount - 1, target));
+      pageSv.value = withSpring(target, SPRING);
+      runOnJS(settlePage)(target);
     },
   });
 
@@ -150,7 +187,7 @@ export function Home({ layout, move, fold, remove, reset, topInset, bottomInset 
               <View key={p} style={[styles.page, { paddingTop: gridTop }]}>
                 {items.map((item, index) => (
                   <Cell
-                    key={itemId(item)}
+                    key={`page-${p}-${index}`}
                     item={item}
                     slot={{ area: 'page', page: p, index }}
                     editing={editing}
@@ -171,7 +208,7 @@ export function Home({ layout, move, fold, remove, reset, topInset, bottomInset 
                     dragX={dragX}
                     dragY={dragY}
                     dragging={dragging}
-                    onDrop={endDrag}
+                    onDrop={onDrop}
                     onEdgeHold={flipPage}
                   />
                 ))}
@@ -186,13 +223,13 @@ export function Home({ layout, move, fold, remove, reset, topInset, bottomInset 
           <BlurView intensity={40} tint="dark" style={[styles.dock, { top: dockTop, paddingHorizontal: GRID_X - 8 }]}>
             {layout.dock.map((item, index) => (
               <Cell
-                key={itemId(item)}
+                key={`dock-${index}`}
                 item={item}
                 slot={{ area: 'dock', index }}
                 editing={editing}
                 hidden={drag !== null && itemId(drag.item) === itemId(item)}
-                x={GRID_X + index * CELL_W}
-                y={dockTop + 10}
+                x={GRID_X - DOCK_INSET + index * CELL_W}
+                y={(DOCK_H - ICON) / 2}
                 inDock
                 onLongPress={(slot) => {
                   setEditing(true);
@@ -208,7 +245,7 @@ export function Home({ layout, move, fold, remove, reset, topInset, bottomInset 
                 dragX={dragX}
                 dragY={dragY}
                 dragging={dragging}
-                onDrop={endDrag}
+                onDrop={onDrop}
                 onEdgeHold={flipPage}
               />
             ))}
@@ -276,7 +313,11 @@ function Cell({ item, slot, editing, hidden, x, y, inDock, onLongPress, onPress,
     }
   }, [editing, wiggle, phase]);
 
-  const start = () => onLongPress(slot);
+  // Worklets keep the closures they were built with, so read the latest slot and handlers via a ref.
+  const latest = useRef({ slot, onLongPress, onPress });
+  latest.current = { slot, onLongPress, onPress };
+  const start = useCallback(() => latest.current.onLongPress(latest.current.slot), []);
+  const press = useCallback(() => latest.current.onPress(), []);
 
   const pan = usePanGesture({
     activateAfterLongPress: 350,
@@ -326,20 +367,19 @@ function Cell({ item, slot, editing, hidden, x, y, inDock, onLongPress, onPress,
   const tap = useTapGesture({
     onDeactivate: () => {
       'worklet';
-      runOnJS(onPress)();
+      runOnJS(press)();
     },
   });
 
   const gesture = useExclusiveGestures(pan, tap);
 
   const style = useAnimatedStyle(() => ({
-    opacity: hidden ? 0 : 1,
     transform: [{ rotateZ: `${wiggle.value}deg` }, { scale: scale.value }],
   }));
 
   return (
     <GestureDetector gesture={gesture}>
-      <Animated.View style={[styles.cell, { left: x, top: y }, style]} accessible accessibilityLabel={itemName(item)} accessibilityRole="button">
+      <Animated.View style={[styles.cell, { left: x, top: y }, hidden && styles.hidden, style]} accessible accessibilityLabel={itemName(item)} accessibilityRole="button">
         <ItemTile item={item} />
         {!inDock ? <Text style={styles.label} numberOfLines={1}>{itemName(item)}</Text> : null}
         {editing ? (
@@ -400,6 +440,7 @@ const styles = StyleSheet.create({
   pager: { flexDirection: 'row', width: W * 4, height: '100%' },
   page: { width: W, height: '100%' },
   cell: { position: 'absolute', width: CELL_W, height: CELL_H, alignItems: 'center' },
+  hidden: { opacity: 0 },
   label: { color: '#FFFFFF', fontSize: 11, marginTop: 6, maxWidth: CELL_W - 8, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 4 },
   remove: { position: 'absolute', left: 4, top: -6, width: 22, height: 22, borderRadius: 11, backgroundColor: '#E5E7EB', alignItems: 'center', justifyContent: 'center' },
   removeText: { color: '#111827', fontWeight: '800', fontSize: 16, lineHeight: 18 },
@@ -407,7 +448,7 @@ const styles = StyleSheet.create({
   dots: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 8 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.35)' },
   dotActive: { backgroundColor: '#FFFFFF' },
-  dock: { position: 'absolute', left: 16, right: 16, height: 86, borderRadius: 30, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.12)' },
+  dock: { position: 'absolute', left: DOCK_INSET, right: DOCK_INSET, height: DOCK_H, borderRadius: 30, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.12)' },
   editBar: { position: 'absolute', right: 16, flexDirection: 'row', gap: 8 },
   editButton: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.15)' },
   editText: { color: '#FFFFFF', fontWeight: '600' },

@@ -1,38 +1,137 @@
-import { StyleSheet, Text, View } from 'react-native';
+import type { ReactNode } from 'react';
+import {
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import type { AppIcon, Folder, Item } from './data';
+import type {
+  SpringboardApp,
+  SpringboardFolder,
+  SpringboardItem,
+  SpringboardProps,
+} from './types';
 
 export const ICON = 60;
 export const CELL_W = 86;
 export const CELL_H = 96;
 
-export function AppTile({ app, size = ICON }: { app: AppIcon; size?: number }) {
+type RenderIcon = SpringboardProps['renderIcon'];
+
+function Swatch({
+  color,
+  style,
+  children,
+}: {
+  color: SpringboardApp['color'];
+  style: StyleProp<ViewStyle>;
+  children?: ReactNode;
+}) {
+  if (typeof color === 'string') {
+    return <View style={[style, { backgroundColor: color }]}>{children}</View>;
+  }
   return (
-    <LinearGradient colors={app.color} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.tile, { width: size, height: size, borderRadius: size * 0.23 }]}>
-      <Text style={[styles.glyph, { fontSize: size * 0.46 }]}>{app.glyph}</Text>
+    <LinearGradient
+      colors={color}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={style}
+    >
+      {children}
     </LinearGradient>
   );
 }
 
-export function FolderTile({ folder, size = ICON }: { folder: Folder; size?: number }) {
+export function AppTile({
+  app,
+  size = ICON,
+  renderIcon,
+}: {
+  app: SpringboardApp;
+  size?: number;
+  renderIcon?: RenderIcon;
+}) {
+  if (renderIcon) {
+    return (
+      <View style={{ width: size, height: size }}>
+        {renderIcon({ app, size })}
+      </View>
+    );
+  }
+  return (
+    <Swatch
+      color={app.color}
+      style={[
+        styles.tile,
+        { width: size, height: size, borderRadius: size * 0.23 },
+      ]}
+    >
+      {app.glyph ? (
+        <Text style={[styles.glyph, { fontSize: size * 0.46 }]}>
+          {app.glyph}
+        </Text>
+      ) : null}
+    </Swatch>
+  );
+}
+
+export function FolderTile({
+  folder,
+  size = ICON,
+  renderIcon,
+}: {
+  folder: SpringboardFolder;
+  size?: number;
+  renderIcon?: RenderIcon;
+}) {
   const mini = (size - 14) / 3;
   return (
-    <View style={[styles.tile, styles.folder, { width: size, height: size, borderRadius: size * 0.23 }]}>
+    <View
+      style={[
+        styles.tile,
+        styles.folder,
+        { width: size, height: size, borderRadius: size * 0.23 },
+      ]}
+    >
       <View style={styles.folderGrid}>
-        {folder.apps.slice(0, 9).map((app) => (
-          <LinearGradient key={app.id} colors={app.color} style={{ width: mini - 2, height: mini - 2, borderRadius: mini * 0.25 }} />
-        ))}
+        {folder.apps.slice(0, 9).map((app) =>
+          renderIcon ? (
+            <View key={app.id} style={{ width: mini - 2, height: mini - 2 }}>
+              {renderIcon({ app, size: mini - 2 })}
+            </View>
+          ) : (
+            <Swatch
+              key={app.id}
+              color={app.color}
+              style={{
+                width: mini - 2,
+                height: mini - 2,
+                borderRadius: mini * 0.25,
+              }}
+            />
+          )
+        )}
       </View>
     </View>
   );
 }
 
-export function ItemTile({ item, size }: { item: Item; size?: number }) {
-  return item.kind === 'app' ? <AppTile app={item.app} size={size} /> : <FolderTile folder={item.folder} size={size} />;
-}
-
-export function itemName(item: Item): string {
-  return item.kind === 'app' ? item.app.name : item.folder.name;
+export function ItemTile({
+  item,
+  size,
+  renderIcon,
+}: {
+  item: SpringboardItem;
+  size?: number;
+  renderIcon?: RenderIcon;
+}) {
+  return item.kind === 'app' ? (
+    <AppTile app={item} size={size} renderIcon={renderIcon} />
+  ) : (
+    <FolderTile folder={item} size={size} renderIcon={renderIcon} />
+  );
 }
 
 const styles = StyleSheet.create({
